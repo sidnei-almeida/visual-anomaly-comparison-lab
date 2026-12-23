@@ -57,13 +57,6 @@ export interface DashboardMetrics {
   unsupportedMessage?: string | null;
 }
 
-export interface BatchInspectionOutcome {
-  results: InspectionResult[];
-  timelineEntries: TimelineEntry[];
-  failures: Array<{ sampleId: string; fileName: string; message: string }>;
-  metrics: SessionMetrics;
-}
-
 const DEMO_FALLBACK_ENABLED = process.env.NEXT_PUBLIC_ALLOW_DEMO_FALLBACK === "true";
 
 function buildPredictOptions(
@@ -149,64 +142,6 @@ export async function inspectSampleWithFallback(
     };
     return fallback;
   }
-}
-
-export async function inspectSamplesBatch(
-  samples: InspectionSample[],
-  metadata: ApiMetadata,
-  manualCategory: ApiCategory | null,
-  options: {
-    signal?: AbortSignal;
-    onProgress?: (index: number, total: number, sample: InspectionSample) => void;
-    allowDemoFallback?: boolean;
-    gapMs?: number;
-    startingSequenceNumber?: number;
-  } = {},
-): Promise<BatchInspectionOutcome> {
-  const results: InspectionResult[] = [];
-  const timelineEntries: TimelineEntry[] = [];
-  const failures: BatchInspectionOutcome["failures"] = [];
-  let sequenceNumber = options.startingSequenceNumber ?? 0;
-
-  let healthChecked = false;
-
-  for (let index = 0; index < samples.length; index += 1) {
-    if (options.signal?.aborted) break;
-    const sample = samples[index];
-    options.onProgress?.(index, samples.length, sample);
-
-    try {
-      if (!healthChecked) {
-        const health = await api.getHealth(options.signal);
-        assertApiReadyForInference(health);
-        healthChecked = true;
-      }
-
-      const result = options.allowDemoFallback
-        ? await inspectSampleWithFallback(sample, metadata, manualCategory, options.signal)
-        : await inspectSampleRemote(sample, metadata, manualCategory, options.signal);
-      sequenceNumber += 1;
-      results.push(result);
-      timelineEntries.push(buildTimelineEntryFromResult(result, sequenceNumber, sample));
-    } catch (error) {
-      failures.push({
-        sampleId: sample.id,
-        fileName: sample.filename,
-        message: error instanceof Error ? error.message : "Could not process the image. Please try again.",
-      });
-    }
-
-    if (options.gapMs && index < samples.length - 1) {
-      await new Promise((resolve) => setTimeout(resolve, options.gapMs));
-    }
-  }
-
-  return {
-    results,
-    timelineEntries,
-    failures,
-    metrics: computeSessionMetrics(results, failures.length),
-  };
 }
 
 export const sortTimelineEntries = sortTimelineBySequence;

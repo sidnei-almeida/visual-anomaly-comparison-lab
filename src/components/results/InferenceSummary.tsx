@@ -43,7 +43,6 @@ export function InferenceSummary({
   const apiHealth = useInspectionStore((s) => s.apiHealth);
   const isInspecting = useInspectionStore((s) => s.isInspecting);
   const sessionMetrics = useInspectionStore((s) => s.sessionMetrics);
-  const demoFallbackEnvEnabled = useInspectionStore((s) => s.demoFallbackEnvEnabled);
   const selectedSample = useSelectedSample();
   const metrics = resultToDashboardMetrics(currentResult);
 
@@ -98,14 +97,9 @@ export function InferenceSummary({
   return (
     <SummaryShell>
       <div className="inspection-sidebar-scroll">
-        {(demoFallbackEnvEnabled || metrics.isDemoFallback) && (
+        {metrics.isDemoFallback && (
           <div className="mb-1 space-y-0.5">
-            {demoFallbackEnvEnabled && (
-              <p className="text-[9px] uppercase tracking-wide text-lab-anomaly">Demo fallback active</p>
-            )}
-            {metrics.isDemoFallback && (
-              <p className="text-[9px] uppercase tracking-wide text-lab-anomaly">Demo fallback result</p>
-            )}
+            <p className="text-[9px] uppercase tracking-wide text-lab-anomaly">Demo fallback result</p>
           </div>
         )}
 

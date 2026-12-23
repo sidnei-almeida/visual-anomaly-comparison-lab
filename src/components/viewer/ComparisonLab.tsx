@@ -15,10 +15,14 @@ export function ComparisonLab() {
   const sample = useSelectedSample();
   const currentResult = useInspectionStore((s) => s.currentResult);
   const isInspecting = useInspectionStore((s) => s.isInspecting);
+  const isLineRunning = useInspectionStore((s) => s.isLineRunning);
   const [gridSwitching, setGridSwitching] = useState(false);
   const prevSampleIdRef = useRef<string | null>(null);
 
-  const panelAnimationKey = `${sample?.id ?? "none"}-${currentResult?.timestamp ?? "pending"}`;
+  // On the line, the result lands on the panels already in place instead of replaying their entrance.
+  const panelAnimationKey = isLineRunning
+    ? `line-${sample?.id}`
+    : `${sample?.id ?? "none"}-${currentResult?.timestamp ?? "pending"}`;
 
   useEffect(() => {
     if (!sample?.id) return;
@@ -66,7 +70,8 @@ export function ComparisonLab() {
             key={panelAnimationKey}
             className={cn(
               "result-images-grid panels-grid",
-              gridSwitching && "panels-grid--switching",
+              gridSwitching && !isLineRunning && "panels-grid--switching",
+              isLineRunning && "panels-grid--line",
             )}
           >
             <InspectionImagePanel

@@ -34,6 +34,8 @@ interface InspectionState {
   isInitializing: boolean;
   isInspecting: boolean;
   isLineRunning: boolean;
+  /** Which sample is on the line right now (1-based), while it runs. */
+  lineProgress: { current: number; total: number } | null;
   error: string | null;
   sequenceCounter: number;
   selectedView: InspectionView;
@@ -63,6 +65,7 @@ interface InspectionState {
   setInitializing: (value: boolean) => void;
   setInspecting: (value: boolean) => void;
   setLineRunning: (value: boolean) => void;
+  setLineProgress: (progress: { current: number; total: number }) => void;
   setError: (message: string | null) => void;
   nextSequenceNumber: () => number;
   setSelectedView: (view: InspectionView) => void;
@@ -108,6 +111,7 @@ export const useInspectionStore = create<InspectionState>((set, get) => ({
   inspectionHistory: [],
   batchFailures: [],
   sessionMetrics: EMPTY_METRICS,
+  lineProgress: null,
   apiHealth: null,
   modelMetadata: null,
   isInitializing: true,
@@ -227,7 +231,8 @@ export const useInspectionStore = create<InspectionState>((set, get) => ({
   setModelMetadata: (metadata) => set({ modelMetadata: metadata }),
   setInitializing: (value) => set({ isInitializing: value }),
   setInspecting: (value) => set({ isInspecting: value }),
-  setLineRunning: (value) => set({ isLineRunning: value }),
+  setLineRunning: (value) => set({ isLineRunning: value, lineProgress: null }),
+  setLineProgress: (progress) => set({ lineProgress: progress }),
   setError: (message) => set({ error: message }),
   nextSequenceNumber: () => {
     const next = get().sequenceCounter + 1;
@@ -253,6 +258,7 @@ export const useInspectionStore = create<InspectionState>((set, get) => ({
       error: null,
       isInspecting: false,
       isLineRunning: false,
+      lineProgress: null,
     }),
   resetInspection: () =>
     set({
@@ -260,6 +266,7 @@ export const useInspectionStore = create<InspectionState>((set, get) => ({
       currentResult: null,
       isInspecting: false,
       isLineRunning: false,
+      lineProgress: null,
       selectedView: "original",
       selectedApiCategory: DEFAULT_API_CATEGORY,
       error: null,

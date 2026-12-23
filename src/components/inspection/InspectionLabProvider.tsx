@@ -11,7 +11,6 @@ import { SidebarBatchActions } from "@/components/timeline/SidebarBatchActions";
 import {
   bootstrapLab,
   inspectSampleWithFallback,
-  inspectSamplesBatch,
   inspectUploadRemote,
   isApiLoading,
   isApiReady,
@@ -26,9 +25,26 @@ import {
   useInspectionStore,
 } from "@/store/inspection-store";
 
-const LINE_GAP_MS = 400;
+/** The new sample is on screen before its inspection starts. */
+const LINE_ARRIVAL_MS = 250;
+/** How long each result stays up before the next sample. */
+const LINE_RESULT_MS = 850;
 const HEALTH_POLL_MS = 12_000;
 const DEMO_FALLBACK_ENABLED = process.env.NEXT_PUBLIC_ALLOW_DEMO_FALLBACK === "true";
+
+/** Resolves after `ms`, or right away once the signal is aborted. */
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}
 
 export function InspectionLabProvider({ children }: { children?: React.ReactNode }) {
   const lineAbortRef = useRef<AbortController | null>(null);
@@ -116,29 +132,34 @@ export function InspectionLabProvider({ children }: { children?: React.ReactNode
     [],
   );
 
+  const stopLine = useCallback(() => {
+    if (!lineAbortRef.current) return;
+    lineAbortRef.current.abort();
+    lineAbortRef.current = null;
+    useInspectionStore.getState().setInspecting(false);
+    useInspectionStore.getState().setLineRunning(false);
+  }, []);
+
   const handleSelectSample = useCallback(
     async (sampleId: string) => {
+      stopLine();
       useInspectionStore.getState().selectSample(sampleId);
       await runInspection(sampleId);
     },
-    [runInspection],
+    [runInspection, stopLine],
   );
 
   const handleReprocessSample = useCallback(
     async (sampleId: string) => {
+      stopLine();
       useInspectionStore.getState().selectSample(sampleId);
       await runInspection(sampleId, { reprocess: true, force: true });
     },
-    [runInspection],
+    [runInspection, stopLine],
   );
 
-  const stopLine = useCallback(() => {
-    lineAbortRef.current?.abort();
-    lineAbortRef.current = null;
-    useInspectionStore.getState().setLineRunning(false);
-  }, []);
-
   const handleUploadFiles = useCallback(async (files: FileList) => {
+    stopLine();
     const metadata = useInspectionStore.getState().modelMetadata;
     const health = useInspectionStore.getState().apiHealth;
     if (!metadata || !isApiReady(health)) {
@@ -209,7 +230,7 @@ export function InspectionLabProvider({ children }: { children?: React.ReactNode
     }
 
     useInspectionStore.getState().setInspecting(false);
-  }, []);
+  }, [stopLine]);
 
   const runBatch = useCallback(async (reprocessAll: boolean) => {
     if (useInspectionStore.getState().isLineRunning) return;
@@ -236,55 +257,71 @@ export function InspectionLabProvider({ children }: { children?: React.ReactNode
       return;
     }
 
-    const preservedSelection = useInspectionStore.getState().selectedSampleId;
-
-    const controller = new AbortController();
-    lineAbortRef.current = controller;
-    useInspectionStore.getState().setLineRunning(true);
-    useInspectionStore.getState().setError(null);
-
     const metadata = useInspectionStore.getState().modelMetadata;
-    if (!metadata) {
-      useInspectionStore.getState().setLineRunning(false);
-      return;
+    if (!metadata) return;
+
+    inspectAbortRef.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    lineAbortRef.current = controller;
+    useInspectionStore.getState().setError(null);
+    useInspectionStore.getState().setLineRunning(true);
+
+    // One sample at a time, like parts on a belt: it arrives, gets inspected,
+    // shows its result for a moment and makes way for the next one.
+    let failed = 0;
+    for (let index = 0; index < targets.length; index += 1) {
+      const sample = targets[index];
+      const store = useInspectionStore.getState();
+      store.setLineProgress({ current: index + 1, total: targets.length });
+      store.selectSample(sample.id);
+      store.setInspecting(true);
+
+      await wait(LINE_ARRIVAL_MS, signal);
+      if (signal.aborted) return;
+
+      try {
+        const result = await inspectSampleWithFallback(
+          sample,
+          metadata,
+          store.selectedApiCategory,
+          signal,
+        );
+        if (signal.aborted) return;
+        const sequenceNumber = store.nextSequenceNumber();
+        store.appendBatchOutcome({
+          results: [result],
+          timelineEntries: [resultToTimelineEntry(result, sequenceNumber, sample)],
+          failures: [],
+          isReprocess: reprocessAll,
+        });
+      } catch (error) {
+        if (signal.aborted) return;
+        failed += 1;
+        store.appendBatchOutcome({
+          results: [],
+          timelineEntries: [],
+          failures: [
+            {
+              sampleId: sample.id,
+              fileName: sample.filename,
+              message: error instanceof Error ? error.message : "Inspection failed",
+            },
+          ],
+        });
+      }
+
+      store.setInspecting(false);
+      if (index < targets.length - 1) await wait(LINE_RESULT_MS, signal);
+      if (signal.aborted) return;
     }
 
-    try {
-      const startingSequence = useInspectionStore.getState().sequenceCounter;
-      const manualCategory = useInspectionStore.getState().selectedApiCategory;
-      const outcome = await inspectSamplesBatch(targets, metadata, manualCategory, {
-        signal: controller.signal,
-        allowDemoFallback: DEMO_FALLBACK_ENABLED,
-        gapMs: LINE_GAP_MS,
-        startingSequenceNumber: startingSequence,
-      });
-
-      if (controller.signal.aborted) return;
-
-      useInspectionStore.getState().appendBatchOutcome({
-        results: outcome.results,
-        timelineEntries: outcome.timelineEntries,
-        failures: outcome.failures,
-        isReprocess: reprocessAll,
-      });
-
-      if (preservedSelection) {
-        useInspectionStore.getState().selectSample(preservedSelection);
-      }
-
-      if (outcome.failures.length > 0) {
-        useInspectionStore.getState().setError(
-          `${outcome.failures.length} image(s) failed inference. ${outcome.results.length} succeeded.`,
-        );
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        useInspectionStore.getState().setError(
-          error instanceof Error ? error.message : "Batch inspection failed",
-        );
-      }
-    } finally {
-      useInspectionStore.getState().setLineRunning(false);
+    lineAbortRef.current = null;
+    useInspectionStore.getState().setLineRunning(false);
+    if (failed > 0) {
+      useInspectionStore
+        .getState()
+        .setError(`${failed} image(s) failed inference. ${targets.length - failed} succeeded.`);
     }
   }, []);
 
@@ -397,7 +434,8 @@ export function InspectionLabProvider({ children }: { children?: React.ReactNode
   const sessionMetrics = useInspectionStore((s) => s.sessionMetrics);
   const timeline = useInspectionStore((s) => s.timeline);
   const apiHealth = useInspectionStore((s) => s.apiHealth);
-  const demoFallbackEnvEnabled = useInspectionStore((s) => s.demoFallbackEnvEnabled);
+  const isLineRunning = useInspectionStore((s) => s.isLineRunning);
+  const lineProgress = useInspectionStore((s) => s.lineProgress);
   const sessionContainsDemoData = useInspectionStore((s) => s.sessionContainsDemoData);
   const apiRecoveredAfterDemo = useInspectionStore((s) => s.apiRecoveredAfterDemo);
 
@@ -432,14 +470,7 @@ export function InspectionLabProvider({ children }: { children?: React.ReactNode
     <div className="app-layout flex h-screen flex-col overflow-hidden bg-lab-bg">
       <Topbar sessionDate={sessionDate} sessionTime={sessionTime} />
 
-      {demoFallbackEnvEnabled && (
-        <div className="lab-banner bg-[rgba(230,51,41,0.08)] text-lab-cream">
-          Demo fallback active — failed inferences may use local synthetic data. Real and demo results
-          are labeled separately.
-        </div>
-      )}
-
-      {sessionContainsDemoData && !demoFallbackEnvEnabled && (
+      {sessionContainsDemoData && (
         <div className="lab-banner bg-[rgba(230,51,41,0.08)] text-lab-cream">
           This session contains demo fallback data. Reset before trusting live metrics.
           <button
@@ -480,11 +511,18 @@ export function InspectionLabProvider({ children }: { children?: React.ReactNode
         </div>
       )}
 
-      {showAnalysisComplete && !isInspecting && (
+      {showAnalysisComplete && !isInspecting && !isLineRunning && (
         <div className="lab-banner lab-banner--complete">✓ Analysis complete</div>
       )}
 
-      {isInspecting && (
+      {isLineRunning && lineProgress && (
+        <div className="lab-banner lab-banner--analyzing">
+          <span className="lab-spinner lab-spinner--sm" aria-hidden />
+          Line running · sample {lineProgress.current} of {lineProgress.total}
+        </div>
+      )}
+
+      {isInspecting && !isLineRunning && (
         <div className="lab-banner lab-banner--analyzing">
           <span className="lab-spinner lab-spinner--sm" aria-hidden />
           Analyzing image with autoencoder…

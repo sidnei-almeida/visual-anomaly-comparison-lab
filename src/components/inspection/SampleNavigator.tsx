@@ -1,7 +1,7 @@
 "use client";
 
 import { Filter, Upload } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { CategorySelector } from "@/components/inspection/CategorySelector";
 import { SampleListItem } from "@/components/inspection/SampleListItem";
 import { getSampleDisplayId } from "@/services/inspectionService";
@@ -19,6 +19,15 @@ export function SampleNavigator({ onSelectSample, onUploadFiles }: SampleNavigat
   const resultsBySampleId = useInspectionStore((s) => s.resultsBySampleId);
   const timeline = useInspectionStore((s) => s.timeline);
   const isInspecting = useInspectionStore((s) => s.isInspecting);
+  const isLineRunning = useInspectionStore((s) => s.isLineRunning);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // Keep the sample on the line in view.
+  useEffect(() => {
+    if (!isLineRunning) return;
+    const index = samples.findIndex((s) => s.id === selectedSampleId);
+    listRef.current?.children[index]?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [isLineRunning, samples, selectedSampleId]);
 
   const inspectedCount = Object.keys(resultsBySampleId).length;
 
@@ -44,7 +53,7 @@ export function SampleNavigator({ onSelectSample, onUploadFiles }: SampleNavigat
       </div>
 
       <div className="lab-sidebar-scroll min-h-0 flex-1 overflow-y-auto p-1.5">
-        <ul className="space-y-0.5">
+        <ul ref={listRef} className="space-y-0.5">
           {samples.map((sample, index) => (
             <SampleListItem
               key={sample.id}
@@ -52,7 +61,7 @@ export function SampleNavigator({ onSelectSample, onUploadFiles }: SampleNavigat
               displayId={getSampleDisplayId(sample, index)}
               result={resultsBySampleId[sample.id]}
               selected={sample.id === selectedSampleId}
-              disabled={isInspecting}
+              disabled={isInspecting && !isLineRunning}
               index={index}
               onSelect={() => onSelectSample(sample.id)}
             />
