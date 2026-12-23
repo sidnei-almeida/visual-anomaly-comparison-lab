@@ -39,11 +39,16 @@ function SummaryShell({ children }: { children: React.ReactNode }) {
 export function InferenceSummary({
   onReprocessSample,
 }: InferenceSummaryProps) {
-  const currentResult = useInspectionStore((s) => s.currentResult);
+  const selectedResult = useInspectionStore((s) => s.currentResult);
+  const isLineRunning = useInspectionStore((s) => s.isLineRunning);
+  const lastResult = useInspectionStore((s) => s.inspectionHistory.at(-1) ?? null);
   const apiHealth = useInspectionStore((s) => s.apiHealth);
   const isInspecting = useInspectionStore((s) => s.isInspecting);
   const sessionMetrics = useInspectionStore((s) => s.sessionMetrics);
   const selectedSample = useSelectedSample();
+  // Between two samples on the line, the last numbers stay up (dimmed) so the sidebar never collapses.
+  const isStale = isLineRunning && isInspecting && !selectedResult && lastResult != null;
+  const currentResult = isStale ? lastResult : selectedResult;
   const metrics = resultToDashboardMetrics(currentResult);
 
   if (isInspecting && !metrics) {
@@ -103,12 +108,12 @@ export function InferenceSummary({
           </div>
         )}
 
-        <div className="summary-content">
+        <div className={cn("summary-content summary-content--fill", isStale && "summary-content--stale")}>
           {selectedSample && onReprocessSample && (
             <button
               type="button"
               onClick={() => onReprocessSample(selectedSample.id)}
-              disabled={isInspecting}
+              disabled={isInspecting || isLineRunning}
               className="summary-compact-btn w-full disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
@@ -116,7 +121,7 @@ export function InferenceSummary({
             </button>
           )}
 
-          <Panel className="summary-card">
+          <Panel className="summary-card summary-card--scores">
             <p className="summary-card-title">Scores</p>
             <div className="summary-grid">
               <SummaryMetric label="Category" value={metrics.apiCategory || "—"} />

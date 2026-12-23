@@ -5,10 +5,13 @@ import { ExternalLink } from "lucide-react";
 import { FullTimelineModal } from "@/components/timeline/FullTimelineModal";
 import { TimelineList } from "@/components/timeline/TimelineList";
 import { Panel } from "@/components/ui/Panel";
+import { useFittingRows } from "@/hooks/useFittingRows";
+import { cn } from "@/lib/utils";
 import { sortTimelineEntries } from "@/services/inspectionService";
 import { useInspectionStore } from "@/store/inspection-store";
 
-export const MAX_TIMELINE_ITEMS = 5;
+/** Shown even when the sidebar is short; a taller sidebar fits more. */
+const MIN_TIMELINE_ITEMS = 5;
 
 export function SidebarTimelineCard() {
   const timeline = useInspectionStore((s) => s.timeline);
@@ -19,9 +22,13 @@ export function SidebarTimelineCard() {
   const [isFullTimelineOpen, setIsFullTimelineOpen] = useState(false);
 
   const sorted = useMemo(() => sortTimelineEntries(timeline), [timeline]);
+  const { ref: listRef, rows, minHeight } = useFittingRows<HTMLDivElement>(
+    MIN_TIMELINE_ITEMS,
+    sorted.length,
+  );
   const latestTimelineItems = useMemo(
-    () => sorted.slice(-MAX_TIMELINE_ITEMS),
-    [sorted],
+    () => sorted.slice(-rows),
+    [sorted, rows],
   );
 
   return (
@@ -29,22 +36,30 @@ export function SidebarTimelineCard() {
       <Panel className="summary-card sidebar-timeline-card timeline-card">
         <p className="summary-card-title">Timeline</p>
 
-        <TimelineList
-          entries={latestTimelineItems}
-          samples={samples}
-          selectedSampleId={selectedSampleId}
-          onSelectSample={selectSample}
-          compact
-        />
+        <div
+          ref={listRef}
+          className={cn("timeline-fit", sorted.length >= rows && "timeline-fit--full")}
+          style={{ minHeight }}
+        >
+          <div className="timeline-fit__rows">
+            <TimelineList
+              entries={latestTimelineItems}
+              samples={samples}
+              selectedSampleId={selectedSampleId}
+              onSelectSample={selectSample}
+              compact
+            />
+          </div>
+        </div>
 
-        {sorted.length > MAX_TIMELINE_ITEMS && (
+        {sorted.length > rows && (
           <p className="timeline-count">
-            Showing latest {MAX_TIMELINE_ITEMS} of {sorted.length} runs
+            Showing latest {rows} of {sorted.length} runs
             {batchFailures.length > 0 ? ` · ${batchFailures.length} failed` : ""}
           </p>
         )}
 
-        {sorted.length > 0 && sorted.length <= MAX_TIMELINE_ITEMS && (
+        {sorted.length > 0 && sorted.length <= rows && (
           <p className="timeline-count">
             {sorted.length} run{sorted.length === 1 ? "" : "s"}
             {batchFailures.length > 0 ? ` · ${batchFailures.length} failed` : ""}

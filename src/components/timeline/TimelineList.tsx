@@ -34,6 +34,7 @@ export function TimelineList({
             entry={entry}
             sample={sample}
             selected={entry.sampleId === selectedSampleId}
+            compact={compact}
             onSelect={() => onSelectSample(entry.sampleId)}
           />
         );

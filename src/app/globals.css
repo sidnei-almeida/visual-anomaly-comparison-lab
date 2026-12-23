@@ -54,7 +54,7 @@
   --topbar-height: 36px;
   --bottom-bar-height: 32px;
   --sidebar-left-width: 168px;
-  --sidebar-right-width: 200px;
+  --sidebar-right-width: 224px;
   --panel-header-height: 24px;
   --main-gap: 0px;
   --center-chrome: 28px;
@@ -998,6 +998,28 @@ input[type="range"]::-webkit-slider-thumb {
     display: grid;
     gap: 6px;
     align-content: start;
+    min-width: 0;
+  }
+
+  /* Takes the whole sidebar height; the timeline card absorbs what is left over. */
+  .summary-content--fill {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .summary-content--fill > * {
+    flex-shrink: 0;
+  }
+
+  .summary-card--scores,
+  .summary-card--status {
+    transition: opacity 150ms ease-out;
+  }
+
+  .summary-content--stale .summary-card--scores,
+  .summary-content--stale .summary-card--status {
+    opacity: 0.5;
   }
 
   .summary-card {
@@ -1017,7 +1039,7 @@ input[type="range"]::-webkit-slider-thumb {
 
   .summary-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 6px;
   }
 
@@ -1230,9 +1252,29 @@ input[type="range"]::-webkit-slider-thumb {
   }
 
   .sidebar-timeline-card {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
     padding-bottom: 6px;
     background: var(--bg-sidebar);
     border-color: var(--border-2);
+  }
+
+  /* The rows are out of flow, so they fill the free height without making it grow. */
+  .timeline-fit {
+    position: relative;
+    flex: 1 0 auto;
+  }
+
+  .timeline-fit__rows {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  .timeline-fit--full .timeline-list--compact {
+    height: 100%;
+    align-content: space-between;
   }
 
   .timeline-list--compact {

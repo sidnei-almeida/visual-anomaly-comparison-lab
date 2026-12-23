@@ -8,6 +8,8 @@ interface SidebarTimelineRowProps {
   entry: TimelineEntry;
   sample: InspectionSample;
   selected?: boolean;
+  /** Drops the word "Sample" so every row stays on one line in the narrow sidebar. */
+  compact?: boolean;
   onSelect: () => void;
 }
 
@@ -29,10 +31,12 @@ export function SidebarTimelineRow({
   entry,
   sample,
   selected,
+  compact = false,
   onSelect,
 }: SidebarTimelineRowProps) {
   const uiStatus = verdictKindToUiStatus(entry.verdictKind);
   const timeLabel = format(new Date(entry.timestamp), "HH:mm:ss");
+  const label = formatTimelineLabel(entry);
   const scoreLabel =
     entry.anomalyScore != null && Number.isFinite(entry.anomalyScore)
       ? entry.anomalyScore.toFixed(3)
@@ -54,7 +58,9 @@ export function SidebarTimelineRow({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={sample.imageUrl} alt="" className="h-full w-full object-cover" />
         </div>
-        <span className="sidebar-timeline-id font-mono">{formatTimelineLabel(entry)}</span>
+        <span className="sidebar-timeline-id font-mono">
+          {compact ? label.replace(/^Sample /, "") : label}
+        </span>
         <span className="sidebar-timeline-score font-mono">{scoreLabel}</span>
         <span className={cn("sidebar-timeline-status", statusClass[uiStatus])}>
           {statusLabel[uiStatus]}
